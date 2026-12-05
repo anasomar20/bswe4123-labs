@@ -18,7 +18,7 @@ async def observe(request: Request, call_next):
     start = time.perf_counter()
     rate = float(os.getenv("ROOM_BOOKING_FAILURE_RATE", "0"))
     if request.url.path != "/health" and random.random() < rate:
-        response = JSONResponse(503, {"error":"service_unavailable","message":"Injected temporary failure","request_id":rid,"details":[]})
+        response = JSONResponse(status_code=503, content={"error":"service_unavailable","message":"Injected temporary failure","request_id":rid,"details":[]})
     else:
         response = await call_next(request)
     response.headers["X-Request-ID"] = rid
@@ -29,13 +29,13 @@ async def observe(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request, exc):
-    return JSONResponse(422, {"error":"validation_error","message":"Request validation failed",
+    return JSONResponse(status_code=422, content={"error":"validation_error","message":"Request validation failed",
         "request_id":getattr(request.state,"request_id","unknown"),
         "details":[{"field":".".join(map(str,e["loc"])),"message":e["msg"]} for e in exc.errors()]})
 
 @app.exception_handler(HTTPException)
 async def http_error(request, exc):
-    return JSONResponse(exc.status_code, {"error":"request_error",
+    return JSONResponse(status_code=exc.status_code, content={"error":"request_error",
         "message":exc.detail if isinstance(exc.detail,str) else "Request failed",
         "request_id":getattr(request.state,"request_id","unknown"),"details":[]}, headers=exc.headers)
 

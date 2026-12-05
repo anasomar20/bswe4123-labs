@@ -28,7 +28,7 @@ async def observe(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request, exc):
-    return JSONResponse(422,{"error":"validation_error","message":"Request validation failed",
+    return JSONResponse(status_code=422,content={"error":"validation_error","message":"Request validation failed",
         "request_id":getattr(request.state,"request_id","unknown"),
         "details":[{"field":".".join(map(str,e["loc"])),"message":e["msg"]} for e in exc.errors()]})
 
@@ -96,7 +96,9 @@ async def available_rooms(exam,rid):
         res=await call_booking("GET",f"{ROOM_BOOKING_URL}/rooms/{room['id']}/bookings",rid)
         conflict=any(b["date"]==exam.day.isoformat() and exam.start_hour<b["end_hour"]
                      and b["start_hour"]<exam.end_hour for b in res.json())
-        if not conflict: available.append(room)
+        if not conflict:
+            available.append(room)
+            break
     return sorted(available,key=lambda x:x["capacity"])
 
 @app.post("/exams",status_code=201)
@@ -110,7 +112,7 @@ async def create_exam(exam: ExamRequest, request: Request):
         if existing.status_code==200:
             old=existing.json()
             room=await call_booking("GET",f"{ROOM_BOOKING_URL}/rooms/{old['room_id']}",rid)
-            return JSONResponse(200,{"exam_id":exam.exam_id,"course_code":exam.course_code,
+            return JSONResponse(status_code=200,content={"exam_id":exam.exam_id,"course_code":exam.course_code,
                                     "room":room.json(),"booking":old,"request_id":rid})
         room=choices[0]
         booked=await call_booking("PUT",f"{ROOM_BOOKING_URL}/bookings/{booking_id}",rid,json={

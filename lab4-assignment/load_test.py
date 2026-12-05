@@ -11,11 +11,16 @@ def percentile(values,p):
     return ordered[max(0,min(len(ordered)-1,round((p/100)*(len(ordered)-1))))]
 
 def main():
-    with httpx.Client(timeout=10) as client:
+    with httpx.Client(timeout=120) as client:
         for n in range(1,TOTAL+1):
             room_id=f"R{n:03d}"
-            r=client.post(f"{BOOKING}/rooms",json={"id":room_id,"building":"Engineering","capacity":500})
-            if r.status_code not in (201,409): raise RuntimeError(f"Room seed failed: {r.status_code} {r.text}")
+            for attempt in range(30):
+                r=client.post(f"{BOOKING}/rooms",json={"id":room_id,"building":"Engineering","capacity":500})
+                if r.status_code in (201,409): break
+                if r.status_code < 500: raise RuntimeError(f"Room seed failed: {r.status_code} {r.text}")
+                time.sleep(min(2.0, 0.1 * (2 ** attempt)))
+            else:
+                raise RuntimeError(f"Room seed failed after retries: {r.status_code} {r.text}")
         durations=[]; counts={}; successful=[]
         for n in range(1,TOTAL+1):
             rid=str(uuid.uuid4())

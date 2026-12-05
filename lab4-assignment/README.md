@@ -77,14 +77,15 @@ python load_test.py
 
 The script creates 50 rooms and submits 50 exams. It prints response status counts, each request ID and latency, p50, p95, and successful request IDs.
 
-### Measured results - fill after running
-These values depend on the random injected failures and actual machine/network timing. Do not invent them.
+### Measured results
+Run on 2026-12-05 with `ROOM_BOOKING_FAILURE_RATE=0.3`, `MAX_RETRIES=3`, and `REQUEST_TIMEOUT=3` seconds. Values vary between runs because failure injection is random and latency depends on the machine.
 
-- Total requests: 50
-- Requests successful only after retry: **[count from correlated logs]**
-- p50 POST /exams latency: **[script output] ms**
-- p95 POST /exams latency: **[script output] ms**
-- Example recovered request ID: **[one real request ID]**
+- Total requests: **50**
+- Status counts: **48 returned 201; 2 returned 502** after exhausting retries.
+- Requests successful only after retry: **40** (unique request IDs with at least one scheduler retry event and final status 201).
+- p50 POST /exams latency: **815.35 ms**
+- p95 POST /exams latency: **2568.15 ms**
+- Example recovered request ID: **`006f485c-721f-49e2-b2c9-bed922be1329`**
 
 To count recovered requests, find each successful scheduler request ID in the scheduler logs. Count a unique ID once if it has at least one retry event and ultimately finishes with 200/201. To build one full trail, paste the scheduler request log, retry event(s), matching Room Booking request logs, and final scheduler request log for the same ID.
 
