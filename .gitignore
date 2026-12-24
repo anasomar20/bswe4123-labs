@@ -1,3 +1,11 @@
 .venv/
 __pycache__/
 *.pyc
+
+# Lab 6 runtime artifacts (do not commit)
+lab6-assignment/*.jsonl
+lab6-assignment/*.log
+lab6-assignment/*.sqlite3
+lab6-assignment/timetable.json
+lab6-assignment/.outbox.jsonl.*
+lab6-assignment/.timetable.json.*
