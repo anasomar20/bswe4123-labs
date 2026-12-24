@@ -116,7 +116,7 @@ To test poison handling, with consumers online run `python send_poison.py`, then
 
 ## Report your actual run (fill in after the experiment)
 
-Do not reuse anyone else's random-failure counts. Record the output from your own run in this table and include one actual event's retry log lines (copy them from the notifier terminal). `outbox.jsonl` records which worker completed each email. The line counts in the timetable and outbox should each equal the number of successfully scheduled exam events after the queues drain, with no duplicate message IDs.
+Do not reuse anyone else's random-failure counts. Record the output from your own run in this table and include one actual event's retry log lines (copy them from the notifier terminal). `outbox.jsonl` records which worker completed each email. After the queues drain, the timetable should contain every successfully published exam exactly once (with zero timetable DLQ entries in this run). The number of notifier outbox rows plus the number of notification-DLQ events should equal the number of successfully published exam events; report DLQ events separately because they did not produce an email.
 
 | Measure | Your run |
 |---|---|
