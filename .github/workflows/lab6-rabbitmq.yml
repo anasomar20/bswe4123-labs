@@ -10,6 +10,7 @@ on:
     paths:
       - "lab6-assignment/**"
       - ".github/workflows/lab6-rabbitmq.yml"
+  workflow_dispatch:
 
 jobs:
   rabbitmq-integration:
@@ -39,3 +40,8 @@ jobs:
         env:
           RABBIT_URL: amqp://guest:guest@localhost:5672/%2F
         run: python test_rabbitmq_confirm.py
+      - name: Run 40-exam end-to-end worker interruption test
+        working-directory: lab6-assignment
+        env:
+          RABBIT_URL: amqp://guest:guest@localhost:5672/%2F
+        run: python test_lab6_end_to_end.py
