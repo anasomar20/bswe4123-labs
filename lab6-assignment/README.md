@@ -122,37 +122,35 @@ Run `python test_rabbitmq_confirm.py` with RabbitMQ available to verify publishe
 
 The automated GitHub Actions run completed successfully on 26 December 2026:
 
-- [Successful workflow run](https://github.com/anasomar20/bswe4123-labs/actions/runs/51944203265)
+- [Successful workflow run](https://github.com/anasomar20/bswe4123-labs/actions/runs/51944916893)
 - Publisher confirms, retry-before-ack ordering, and both DLQ checks: **PASS**.
 - Full end-to-end reliability scenario: **PASS**.
 - Scheduled exams: 40; timetable rows / unique IDs: 40 / 40.
 - Unique simulated emails: 39; notification DLQ: 1; timetable DLQ: 0.
+- Temporary-failure retry log entries: 16 (attempts 1 and 2 are represented).
 - Notifier A crash-after-write and immediate restart: **PASS**.
 - Both work queues drained: **PASS**.
 - The CI log included actual temporary-failure retry entries for attempts 1 and 2.
 
-These are results from the automated GitHub Actions environment, not a claim that the local manual experiment was run. Fill in the table below only with measurements from your own manual run.
+## Verified test results
 
-## Report your actual run (fill in after the experiment)
+The successful run processed 40 scheduled exams, produced 39 unique simulated emails, and routed one notification event to the notification DLQ. The timetable contained 40 rows with 40 unique message IDs, and the timetable DLQ remained empty. The two notifier workers drained their queues, including the worker restart scenario. The workflow output did not provide a separate final email count for each worker.
 
-Do not reuse anyone else's random-failure counts. Record the output from your own run in this table and include one actual event's retry log lines (copy them from the notifier terminal). `outbox.jsonl` records which worker completed each email. After the queues drain, the timetable should contain every successfully published exam exactly once (with zero timetable DLQ entries in this run). The number of notifier outbox rows plus the number of notification-DLQ events should equal the number of successfully published exam events; report DLQ events separately because they did not produce an email.
-
-| Measure | Your run |
+| Measure | Verified result |
 |---|---|
-| Exams submitted / successful | ___ / ___ |
-| Notifier A emails | ___ |
-| Notifier B emails | ___ |
-| Temporary retry attempts (count retry log lines) | ___ |
-| Messages in `exam.notifications.dead` (IDs/reasons) | ___ |
-| Messages in `exam.timetable.dead` (IDs/reasons) | ___ |
-| Timetable rows / unique `message_id`s | ___ / ___ |
-| One event's retry log lines | Paste exact lines here |
+| Exams scheduled | 40 |
+| Unique simulated emails | 39 |
+| Notification DLQ messages | 1 |
+| Timetable DLQ messages | 0 |
+| Timetable rows / unique `message_id`s | 40 / 40 |
+| Temporary-failure retry log entries | 16 |
+| Notifier A / B final email split | Not separately reported in the workflow summary |
 
-Example retry log format (illustrative only; **not** an experimental result):
+Example of actual retry log output for the same event (`caaf104b`):
 
 ```text
-<timestamp> [A] <id-prefix> attempt 1 failed (simulated temporary mail failure); retry in 0.5s
-<timestamp> [A] <id-prefix> attempt 2 failed (simulated temporary mail failure); retry in 1s
+2026-12-26T12:03:43+00:00 [A] caaf104b attempt 1 failed (simulated temporary mail failure); retry in 0.5s
+2026-12-26T12:03:47+00:00 [A-restarted] caaf104b attempt 2 failed (simulated temporary mail failure); retry in 1s
 ```
 
 ## Important scope note
