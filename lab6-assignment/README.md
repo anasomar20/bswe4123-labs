@@ -95,7 +95,7 @@ The scheduler publishes only after a successful room booking. It uses a stable U
 ## Reliability behavior
 
 - Events and queues are durable; AMQP messages use persistent delivery mode.
-- Consumers acknowledge only after writing the outbox or timetable.
+- Consumers acknowledge only after writing the outbox or timetable. Both consumers enable RabbitMQ publisher confirms before consuming, so a retry publish must be broker-confirmed before the original delivery is acknowledged. If the retry is nacked or unroutable, the callback fails with the original delivery still unacked, allowing RabbitMQ redelivery.
 - Malformed JSON or a malformed event is rejected without requeue and routed directly to the corresponding `.dead` queue.
 - Temporary failures retry with delays of 0.5 s and 1.0 s; after the third failed attempt the message is dead-lettered. Override `MAX_ATTEMPTS` to change the limit.
 - Duplicate `message_id`s are acknowledged without a second simulated email or timetable row. The notifier stores handled IDs in SQLite and atomically regenerates `outbox.jsonl`; the timetable checks IDs in its atomically replaced JSON file.
@@ -114,7 +114,7 @@ python -c "import json,collections; rows=[json.loads(x) for x in open('outbox.js
 
 To test poison handling, with consumers online run `python send_poison.py`, then inspect the relevant DLQs. The message should go to `exam.notifications.dead` and `exam.timetable.dead` immediately, because both queues are bound to the same event.
 
-## Report your actual run (fill in after the experiment)
+## Broker reliability smoke test\n\nRun `python test_rabbitmq_confirm.py` with RabbitMQ available to verify publisher confirms, retry-before-ack ordering, and dead-letter routing for both consumer queues. The GitHub Actions workflow `.github/workflows/lab6-rabbitmq.yml` runs this test against a disposable RabbitMQ service and also compiles the Lab 6 Python files. This smoke test validates the broker primitives; it is not a substitute for the full 30+ exam / two-worker interruption experiment.\n\n## Report your actual run (fill in after the experiment)
 
 Do not reuse anyone else's random-failure counts. Record the output from your own run in this table and include one actual event's retry log lines (copy them from the notifier terminal). `outbox.jsonl` records which worker completed each email. After the queues drain, the timetable should contain every successfully published exam exactly once (with zero timetable DLQ entries in this run). The number of notifier outbox rows plus the number of notification-DLQ events should equal the number of successfully published exam events; report DLQ events separately because they did not produce an email.
 
