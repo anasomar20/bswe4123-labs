@@ -152,7 +152,16 @@ def main() -> None:
             "Notifier A did not execute the planned crash-after-write interruption"
         )
 
-        # Worker B drains the remaining work. Restart A as the assignment's recovery step.
+        # Restart notifier A immediately after its crash, while work may still be queued.
+        # This makes the restart part of the recovery window rather than a post-test check.
+        worker_a, worker_a_log = start("notifier-a-restarted", [sys.executable, "notifier.py"], {
+            "WORKER": "A-restarted", "NOTIFY_FAIL_RATE": "0.3", "NOTIFY_DELAY": "0.05",
+            "NOTIFIER_DB": str(database), "OUTBOX_FILE": str(outbox),
+        })
+        time.sleep(1)
+        assert worker_a.poll() is None, "Restarted notifier A did not stay healthy"
+
+        # Both notifier workers now compete to drain the remaining and redelivered work.
         deadline = time.time() + 60
         while time.time() < deadline:
             emails = read_jsonl(outbox)
@@ -165,13 +174,6 @@ def main() -> None:
             time.sleep(0.25)
         else:
             raise TimeoutError("Consumers did not drain all scheduled exam events")
-
-        worker_a, worker_a_log = start("notifier-a-restarted", [sys.executable, "notifier.py"], {
-            "WORKER": "A-restarted", "NOTIFY_FAIL_RATE": "0.3", "NOTIFY_DELAY": "0.05",
-            "NOTIFIER_DB": str(database), "OUTBOX_FILE": str(outbox),
-        })
-        time.sleep(1)
-        assert worker_a.poll() is None, "Restarted notifier A did not stay healthy"
 
         emails = read_jsonl(outbox)
         email_ids = [row["message_id"] for row in emails]
@@ -202,8 +204,19 @@ def main() -> None:
         print(f"Timetable rows / unique IDs: {len(timetable_entries)} / {len(set(timetable_ids))}")
         print(f"Notifier worker counts: {dict(workers)}")
         print(f"Timetable DLQ: {timetable_dlq}")
-        print("Worker A crash-after-write and restart: PASS")
+        print("Worker A crash-after-write and immediate restart: PASS")
         print("Both work queues drained: PASS")
+        print("Observed notifier retry log lines:")
+        retry_lines = []
+        for log_path in sorted(logs.glob("notifier-*.log")):
+            for line in log_path.read_text(encoding="utf-8").splitlines():
+                if "attempt " in line and " failed (" in line and "retry in " in line:
+                    retry_lines.append(line)
+        if retry_lines:
+            for line in retry_lines:
+                print(line)
+        else:
+            print("No temporary retry lines observed in this randomized run.")
     finally:
         for proc in reversed(processes):
             if proc.poll() is None:

@@ -2,7 +2,7 @@ name: Lab 6 RabbitMQ integration
 
 on:
   push:
-    branches: ["main", "fix/lab6-confirmed-retries"]
+    branches: ["main", "fix/lab6-confirmed-retries", "fix/lab6-recovery-test-and-report"]
     paths:
       - "lab6-assignment/**"
       - ".github/workflows/lab6-rabbitmq.yml"
