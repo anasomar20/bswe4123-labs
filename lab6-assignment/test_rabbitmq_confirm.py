@@ -1,10 +1,21 @@
-"""Broker integration test for durable queues, publisher confirms, retry and DLX."""
+""""Broker integration test for durable queues, publisher confirms, retry and DLX."""
 import json
 import time
 
 import pika
 
-from messaging import EVENT_KEY, EXCHANGE, connect, declare_queue
+from messaging import connect, declare_queue
+
+
+def get_with_timeout(channel, queue: str, timeout: float = 5.0):
+    """Poll briefly because dead-letter routing may complete after the nack frame."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = channel.basic_get(queue=queue, auto_ack=False)
+        if result[0] is not None:
+            return result
+        time.sleep(0.1)
+    return channel.basic_get(queue=queue, auto_ack=False)
 
 
 def main():
@@ -65,8 +76,8 @@ def main():
             poison_method, poison_props, _ = channel.basic_get(queue=queue, auto_ack=False)
             assert poison_method is not None, f"poison message missing from {queue}"
             channel.basic_nack(poison_method.delivery_tag, requeue=False)
-            dead_method, dead_props, _ = channel.basic_get(queue=queue + ".dead", auto_ack=False)
-            assert dead_method is not None, f"poison message did not reach {queue}.dead"
+            dead_method, dead_props, _ = get_with_timeout(channel, queue + ".dead")
+            assert dead_method is not None, f"poison message did not reach {queue}.dead within 5 seconds"
             assert dead_props.message_id == poison_id
             channel.basic_ack(dead_method.delivery_tag)
 
