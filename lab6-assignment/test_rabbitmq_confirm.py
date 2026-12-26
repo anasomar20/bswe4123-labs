@@ -23,7 +23,7 @@ def main():
             event_id = "ci-retry-" + queue.replace(".", "-")
             body = json.dumps({"message_id": event_id}).encode()
             channel.basic_publish(
-                exchange=EXCHANGE, routing_key=EVENT_KEY, body=body,
+                exchange="", routing_key=queue, body=body,
                 mandatory=True,
                 properties=pika.BasicProperties(
                     delivery_mode=pika.DeliveryMode.Persistent,
@@ -56,7 +56,7 @@ def main():
             # Verify rejected deliveries route to the corresponding durable DLQ.
             poison_id = "ci-poison-" + queue.replace(".", "-")
             channel.basic_publish(
-                exchange=EXCHANGE, routing_key=EVENT_KEY, body=b"{bad json",
+                exchange="", routing_key=queue, body=b"{bad json",
                 mandatory=True,
                 properties=pika.BasicProperties(
                     delivery_mode=pika.DeliveryMode.Persistent, message_id=poison_id,
