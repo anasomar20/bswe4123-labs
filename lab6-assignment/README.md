@@ -15,7 +15,7 @@ Generated logs, the outbox, SQLite state, and timetable data are runtime files; 
 
 ## Requirements and install
 
-Python 3.10+, Docker Desktop, and RabbitMQ are needed. From this directory:
+Python 3.10+, Docker Desktop, and RabbitMQ are needed for the local manual experiment. From this directory:
 
 ```bash
 python -m pip install fastapi uvicorn httpx pydantic pika
@@ -114,7 +114,26 @@ python -c "import json,collections; rows=[json.loads(x) for x in open('outbox.js
 
 To test poison handling, with consumers online run `python send_poison.py`, then inspect the relevant DLQs. The message should go to `exam.notifications.dead` and `exam.timetable.dead` immediately, because both queues are bound to the same event.
 
-## Broker reliability smoke test\n\nRun `python test_rabbitmq_confirm.py` with RabbitMQ available to verify publisher confirms, retry-before-ack ordering, and dead-letter routing for both consumer queues. Run `python test_lab6_end_to_end.py` to exercise 40 exams, two competing notifier workers, 30% simulated notification failures, a crash after a durable write but before ack, worker restart, deduplication, and timetable/DLQ accounting. The GitHub Actions workflow `.github/workflows/lab6-rabbitmq.yml` runs both tests against a disposable RabbitMQ service and compiles the Lab 6 Python files.\n\n## Report your actual run (fill in after the experiment)
+## Broker reliability smoke test
+
+Run `python test_rabbitmq_confirm.py` with RabbitMQ available to verify publisher confirms, retry-before-ack ordering, and dead-letter routing for both consumer queues. Run `python test_lab6_end_to_end.py` to exercise 40 exams, two competing notifier workers, 30% simulated notification failures, a crash after a durable write but before ack, worker restart, deduplication, and timetable/DLQ accounting. The GitHub Actions workflow `.github/workflows/lab6-rabbitmq.yml` runs both tests against a disposable RabbitMQ service and compiles the Lab 6 Python files.
+
+## CI verification
+
+The automated GitHub Actions run completed successfully on 26 December 2026:
+
+- [Successful workflow run](https://github.com/anasomar20/bswe4123-labs/actions/runs/51944203265)
+- Publisher confirms, retry-before-ack ordering, and both DLQ checks: **PASS**.
+- Full end-to-end reliability scenario: **PASS**.
+- Scheduled exams: 40; timetable rows / unique IDs: 40 / 40.
+- Unique simulated emails: 39; notification DLQ: 1; timetable DLQ: 0.
+- Notifier A crash-after-write and immediate restart: **PASS**.
+- Both work queues drained: **PASS**.
+- The CI log included actual temporary-failure retry entries for attempts 1 and 2.
+
+These are results from the automated GitHub Actions environment, not a claim that the local manual experiment was run. Fill in the table below only with measurements from your own manual run.
+
+## Report your actual run (fill in after the experiment)
 
 Do not reuse anyone else's random-failure counts. Record the output from your own run in this table and include one actual event's retry log lines (copy them from the notifier terminal). `outbox.jsonl` records which worker completed each email. After the queues drain, the timetable should contain every successfully published exam exactly once (with zero timetable DLQ entries in this run). The number of notifier outbox rows plus the number of notification-DLQ events should equal the number of successfully published exam events; report DLQ events separately because they did not produce an email.
 
