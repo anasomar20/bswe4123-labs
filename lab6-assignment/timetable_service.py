@@ -131,6 +131,10 @@ def main() -> None:
     with connect() as connection:
         channel = connection.channel()
         declare_queue(channel, QUEUE)
+        # A retry must be confirmed by RabbitMQ before the original delivery is acked.
+        # Nack/Unroutable errors propagate, leaving the original message unacked so
+        # RabbitMQ can redeliver it instead of silently losing the event.
+        channel.confirm_delivery()
         channel.basic_qos(prefetch_count=1)
         channel.basic_consume(queue=QUEUE, on_message_callback=handle, auto_ack=False)
         say(f"waiting on {QUEUE}; fail_rate={FAIL_RATE:g}")
