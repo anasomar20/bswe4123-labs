@@ -2,7 +2,7 @@
 
 This folder packages the Lab 6 Exam Scheduler, Room Booking service, RabbitMQ publisher, notifier, and timetable consumer. The Docker image contains the Lab 5 client as well, so the 30-exam run can be performed without installing Python on the host.
 
-> **Verification status:** GitHub Actions successfully built and started the Docker Compose stack and passed the automated smoke tests listed in the “Automated Docker verification” section below. The full Task 3 outage/recovery experiment, Task 4 30-exam/three-worker distribution experiment, and Booking replica-scaling experiment have **not** yet been run. Do not fill their result tables with expected or invented values.
+> **Verification status:** GitHub Actions successfully completed the Docker Compose smoke tests, the Task 3 outage/recovery experiment, the Task 4 30-exam/three-Notifier experiment, and the Booking three-replica scaling experiment. The Booking scaling test exposed the expected limitation of the current in-memory design: the three replicas did not share room or booking state. Task 1 build-time and image-size measurements and local deployment evidence still need to be recorded from the target machine.
 
 > **Security note:** the committed `.env` is intended only for this local classroom exercise and contains demonstration credentials. Do not reuse these credentials in a real deployment or expose the management port publicly.
 
@@ -24,7 +24,7 @@ A real Docker Compose run was executed by GitHub Actions on an Ubuntu runner (ru
 | Scheduler readiness | PASS — HTTP 200; Booking dependency reported ready |
 | Workflow result | **SUCCESS** |
 
-The workflow and full job logs are available at [GitHub Actions — Lab 7 Docker Compose verification](https://github.com/anasomar20/bswe4123-labs/actions/runs/52279204300). This is genuine Docker/Compose evidence, but it is a smoke-test run, not the complete manual Task 3/Task 4 experiment. It does not measure cold/rebuild times or image size, does not simulate the Booking outage/recovery sequence, does not run the 30-exam batch with three Notifiers, and does not test Booking scaling.
+The workflow and full job logs are available at [GitHub Actions — Lab 7 Docker Compose verification](https://github.com/anasomar20/bswe4123-labs/actions/runs/52279204300). This run covers the initial Docker/Compose smoke tests; the additional Task 3 and Task 4 experiments are documented separately below.
 
 ### Earlier direct application checks (not a Docker run)
 
@@ -179,7 +179,7 @@ The three workers shared the notification queue as competing consumers. The dist
 
 ## Can Room Booking be scaled to three copies today?
 
-After saving the normal 30-exam results, test the existing in-memory design:
+After saving the normal 30-exam results, the Booking scaling experiment was executed on GitHub Actions using [the Booking replica-scaling workflow](https://github.com/anasomar20/bswe4123-labs/actions/runs/52280977667). The workflow completed successfully. It created a baseline booking before scaling, then started three Booking containers and sent 36 probes through the Compose service name. The actual observations were:
 
 ```bash
 docker compose up -d --scale booking=3
@@ -187,15 +187,18 @@ docker compose ps
 docker compose exec scheduler python probe_booking_replicas.py
 ```
 
-`probe_booking_replicas.py` calls `booking` by Compose DNS, reports the IPs/replica hostnames and their room/booking counts, and queries a booking created in the normal run. Record the actual output. It is unsafe to use three copies today: each process has separate Python dictionaries, while Compose can send successive requests to different replicas. A request may see a room or booking on one instance and get 404 on another; separate instances may also accept conflicting bookings. Adding replicas does not create shared state.
+`probe_booking_replicas.py` called `booking` by Compose DNS and discovered three addresses (`172.18.0.2`, `172.18.0.4`, and `172.18.0.5`). All three containers passed readiness checks. However, each reported zero rooms and zero bookings. The baseline booking had returned HTTP 201 before scaling, but all 36 subsequent lookup requests returned HTTP 404: 11, 14, and 11 requests respectively across the three replicas. This confirms that the existing implementation is unsafe to scale: each process has separate in-memory state, while Compose can send successive requests to different replicas. Separate instances may also accept conflicting bookings. Adding replicas does not create shared state.
 
 To make horizontal scaling safe, move rooms and bookings to a shared durable database (for example PostgreSQL), enforce a unique constraint on booking IDs, and use database transactions/locking or another atomic reservation operation for room/time conflicts. Store idempotency results durably as well. Readiness should check the shared database. A sticky load balancer alone is not a correct fix for restarts or concurrent writes.
 
-| Room Booking scale test | Actual output / explanation |
+| Room Booking scale test | Observed result |
 |---|---|
-| Number of `booking` containers / DNS addresses | **PASTE OUTPUT** |
-| Per-container room and booking counts | **PASTE OUTPUT** |
-| Responses for the same booking across replicas | **PASTE OUTPUT** |
+| Number of `booking` containers / DNS addresses | 3 containers / 3 DNS addresses |
+| DNS addresses | `172.18.0.2`, `172.18.0.4`, `172.18.0.5` |
+| Per-container room and booking counts | All three reported `(0 rooms, 0 bookings)` |
+| Baseline booking before scaling | HTTP 201 |
+| Lookup requests after scaling | 36 total; all returned HTTP 404 (11, 14, and 11 per replica) |
+| Workflow result | **SUCCESS** — three replicas started and the probe completed |
 | Why the current implementation is unsafe to scale | Separate in-memory state; shared transactional persistence is required. |
 
 ## Submission evidence checklist
@@ -206,7 +209,7 @@ Before submitting, replace every `TO RECORD`, `PASTE OUTPUT`, and `PASTE ACTUAL 
 - [ ] Deployment: Compose service list, container health, published ports, and Scheduler liveness/readiness responses.
 - [ ] Task 3: Booking outage, Scheduler health responses, failed request, recovery, reseeding, and successful request.
 - [ ] Task 4: 30-exam batch summary, three Notifier replicas, per-worker counts, unique message IDs, timetable count, and both DLQ checks.
-- [ ] Booking scaling experiment: per-replica state and explanation of why independent in-memory stores are unsafe.
+- [x] Booking scaling experiment: three replicas started; per-replica state and HTTP results recorded; unsafe in-memory design explained.
 - [ ] Remove any temporary test comments or debug changes before the final submission.
 
 ## Stop the stack
