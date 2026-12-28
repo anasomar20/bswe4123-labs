@@ -1,0 +1,54 @@
+name: Lab 7 Task 1 Docker build measurements
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "lab7-assignment/**"
+      - ".github/workflows/lab7-task1-measurements.yml"
+  workflow_dispatch:
+
+jobs:
+  task1-measurements:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Measure clean image build
+        working-directory: lab7-assignment
+        run: |
+          set -euo pipefail
+          export DOCKER_BUILDKIT=1
+          echo "=== CLEAN BUILD ==="
+          START=$(date +%s)
+          docker build --progress=plain -t bswe4123-lab7:task1 .
+          END=$(date +%s)
+          echo "COLD_BUILD_SECONDS=$((END-START))"
+          docker image inspect bswe4123-lab7:task1 --format 'IMAGE_SIZE_BYTES={{.Size}}'
+          docker image inspect bswe4123-lab7:task1 --format 'IMAGE_SIZE_HUMAN={{.Size}}' | awk -F= '{printf "IMAGE_SIZE_MB=%.2f\n", $2/1024/1024}'
+
+      - name: Change one Python source file and measure cached rebuild
+        working-directory: lab7-assignment
+        run: |
+          set -euo pipefail
+          export DOCKER_BUILDKIT=1
+          printf '\n# Temporary Task 1 cache measurement\n' >> booking_service.py
+          echo "=== SOURCE-ONLY REBUILD ==="
+          START=$(date +%s)
+          docker build --progress=plain -t bswe4123-lab7:task1 . 2>&1 | tee /tmp/rebuild.log
+          END=$(date +%s)
+          echo "SOURCE_REBUILD_SECONDS=$((END-START))"
+          echo "=== CACHE EVIDENCE ==="
+          grep -E 'CACHED|pip install|COPY requirements.txt|COPY --chown' /tmp/rebuild.log || true
+          if grep -q 'pip install --no-cache-dir -r requirements.txt' /tmp/rebuild.log && grep -q 'CACHED' /tmp/rebuild.log; then
+            echo "DEPENDENCY_LAYER_CACHE_EVIDENCE=see build log above"
+          fi
+          git checkout -- booking_service.py
+
+      - name: Verify runtime image user and report image details
+        working-directory: lab7-assignment
+        run: |
+          docker image inspect bswe4123-lab7:task1 --format 'IMAGE_USER={{.Config.User}}'
+          docker image inspect bswe4123-lab7:task1 --format 'FINAL_IMAGE_SIZE_BYTES={{.Size}}'
