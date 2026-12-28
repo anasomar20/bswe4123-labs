@@ -1,0 +1,125 @@
+name: Lab 7 Docker Compose verification
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "lab7-assignment/**"
+      - ".github/workflows/lab7-compose.yml"
+  pull_request:
+    paths:
+      - "lab7-assignment/**"
+      - ".github/workflows/lab7-compose.yml"
+  workflow_dispatch:
+
+jobs:
+  compose-smoke-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate Python source
+        working-directory: lab7-assignment
+        run: python -m compileall -q .
+
+      - name: Validate Compose configuration
+        working-directory: lab7-assignment
+        run: docker compose config -q
+
+      - name: Build and start all services
+        working-directory: lab7-assignment
+        run: |
+          docker compose up --build -d --wait --wait-timeout 180
+          docker compose ps
+
+      - name: Test booking API validation and conflict handling
+        working-directory: lab7-assignment
+        run: |
+          docker compose exec -T booking python - <<'PY'
+          from datetime import date, timedelta
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+          import json
+
+          base = "http://127.0.0.1:8001"
+
+          def call(method, path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              req = Request(base + path, data=data, method=method,
+                            headers={"Content-Type": "application/json",
+                                     "X-Request-ID": "lab7-ci-smoke"})
+              try:
+                  with urlopen(req, timeout=5) as response:
+                      return response.status, json.loads(response.read())
+              except HTTPError as error:
+                  return error.code, json.loads(error.read())
+
+          status, health = call("GET", "/health/ready")
+          assert status == 200 and health["status"] == "ready", (status, health)
+          print("PASS: booking readiness")
+
+          status, room = call("POST", "/rooms", {
+              "id": "T001", "building": "CI Test Building", "capacity": 120
+          })
+          assert status == 201 and room["id"] == "T001", (status, room)
+          print("PASS: room creation")
+
+          exam_date = (date.today() + timedelta(days=7)).isoformat()
+          booking = {
+              "room_id": "T001", "date": exam_date,
+              "start_hour": 9, "end_hour": 11, "purpose": "CI integration test"
+          }
+          status, created = call("PUT", "/bookings/ci-booking-1", booking)
+          assert status == 201 and created["id"] == "ci-booking-1", (status, created)
+          print("PASS: booking creation")
+
+          status, repeated = call("PUT", "/bookings/ci-booking-1", booking)
+          assert status == 200 and repeated["id"] == "ci-booking-1", (status, repeated)
+          print("PASS: idempotent update of the same booking ID")
+
+          conflicting = dict(booking, start_hour=10, end_hour=12)
+          status, conflict = call("PUT", "/bookings/ci-booking-2", conflicting)
+          assert status == 409 and conflict["error"] == "request_error", (status, conflict)
+          print("PASS: overlapping booking rejected with HTTP 409")
+
+          invalid = dict(booking, start_hour=7)
+          status, validation = call("PUT", "/bookings/ci-booking-invalid", invalid)
+          assert status == 422 and validation["error"] == "validation_error", (status, validation)
+          print("PASS: invalid booking rejected with HTTP 422")
+          PY
+
+      - name: Verify scheduler HTTP readiness
+        working-directory: lab7-assignment
+        run: |
+          python - <<'PY'
+          import json
+          import time
+          from urllib.request import urlopen
+
+          url = "http://127.0.0.1:8000/health/ready"
+          for attempt in range(20):
+              try:
+                  with urlopen(url, timeout=3) as response:
+                      payload = json.loads(response.read())
+                      assert response.status == 200 and payload.get("status") == "ready", payload
+                      print("PASS: scheduler readiness", payload)
+                      break
+              except Exception:
+                  if attempt == 19:
+                      raise
+                  time.sleep(2)
+          PY
+
+      - name: Show service status and recent logs
+        if: always()
+        working-directory: lab7-assignment
+        run: |
+          docker compose ps
+          docker compose logs --no-color --tail=80
+
+      - name: Shut down Compose stack
+        if: always()
+        working-directory: lab7-assignment
+        run: docker compose down -v
