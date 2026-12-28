@@ -1,0 +1,168 @@
+name: Lab 7 full integration experiments
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "lab7-assignment/**"
+      - ".github/workflows/lab7-full-integration.yml"
+  workflow_dispatch:
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate and start stack
+        working-directory: lab7-assignment
+        run: |
+          python -m compileall -q .
+          docker compose config -q
+          docker compose up --build -d --wait --wait-timeout 180
+          docker compose ps
+
+      - name: Seed rooms
+        working-directory: lab7-assignment
+        run: docker compose run --rm --no-deps -e SEED_ROOM_COUNT=50 scheduler python seed_rooms.py
+
+      - name: Task 3 - verify Booking outage behavior
+        working-directory: lab7-assignment
+        run: |
+          python - <<'PY'
+          import json, time
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          def get(path):
+              try:
+                  with urlopen("http://127.0.0.1:8000" + path, timeout=5) as r:
+                      return r.status, json.loads(r.read())
+              except HTTPError as e:
+                  return e.code, json.loads(e.read())
+
+          status, _ = get("/health/ready")
+          assert status == 200, f"expected initial readiness 200, got {status}"
+          print("PASS: Scheduler initially ready (HTTP 200)")
+          PY
+          docker compose stop booking
+          python - <<'PY'
+          import json, time
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
+
+          def get(path):
+              try:
+                  with urlopen("http://127.0.0.1:8000" + path, timeout=8) as r:
+                      return r.status, json.loads(r.read())
+              except HTTPError as e:
+                  return e.code, json.loads(e.read())
+
+          for _ in range(20):
+              status, body = get("/health/ready")
+              if status == 503:
+                  break
+              time.sleep(1)
+          assert status == 503, f"expected readiness 503 while Booking stopped, got {status}: {body}"
+          live, _ = get("/health/live")
+          assert live == 200, f"expected liveness 200, got {live}"
+          print("PASS: Booking outage => Scheduler readiness HTTP 503; liveness HTTP 200")
+
+          payload = {"exam_id":"EXAM-901","course_code":"BSWE4123","day":"2027-01-25",
+                     "start_hour":8,"end_hour":9,"students_count":100}
+          req = Request("http://127.0.0.1:8000/exams", data=json.dumps(payload).encode(),
+                        headers={"Content-Type":"application/json","Idempotency-Key":"lab7-outage-901"},
+                        method="POST")
+          try:
+              with urlopen(req, timeout=20) as r:
+                  code = r.status
+          except HTTPError as e:
+              code = e.code
+          assert code == 502, f"expected POST /exams HTTP 502 during outage, got {code}"
+          print("PASS: New exam request during Booking outage => HTTP 502")
+          PY
+          docker compose start booking
+          docker compose up -d --wait --wait-timeout 90 booking
+          docker compose run --rm --no-deps -e SEED_ROOM_COUNT=50 scheduler python seed_rooms.py
+          python - <<'PY'
+          import json, time
+          from urllib.request import urlopen, Request
+          for _ in range(20):
+              try:
+                  with urlopen("http://127.0.0.1:8000/health/ready", timeout=4) as r:
+                      body=json.loads(r.read())
+                      if r.status == 200 and body.get("status") == "ready":
+                          print("PASS: Scheduler recovered after Booking restart (HTTP 200)")
+                          break
+              except Exception:
+                  pass
+              time.sleep(2)
+          else:
+              raise AssertionError("Scheduler did not recover")
+          payload = {"exam_id":"EXAM-902","course_code":"BSWE4123","day":"2027-01-26",
+                     "start_hour":8,"end_hour":9,"students_count":100}
+          req=Request("http://127.0.0.1:8000/exams",data=json.dumps(payload).encode(),
+                      headers={"Content-Type":"application/json","Idempotency-Key":"lab7-recovery-902"},
+                      method="POST")
+          with urlopen(req,timeout=15) as r:
+              assert r.status == 201, r.status
+              print("PASS: New exam after recovery => HTTP 201")
+          PY
+
+      - name: Task 4 - scale three Notifier workers and submit 30 exams
+        working-directory: lab7-assignment
+        run: |
+          docker compose up -d --scale notifier=3 --no-recreate notifier
+          python - <<'PY'
+          import json, time
+          from datetime import date, timedelta
+          from urllib.request import Request, urlopen
+          base="http://127.0.0.1:8000/exams"
+          start=date.today()+timedelta(days=14)
+          for i in range(1,31):
+              day=(start+timedelta(days=(i-1)//10)).isoformat()
+              hour=8+((i-1)%10)
+              payload={"exam_id":f"EXAM-{i:03d}","course_code":"BSWE4123",
+                       "day":day,"start_hour":hour,"end_hour":hour+1,"students_count":100}
+              req=Request(base,data=json.dumps(payload).encode(),
+                          headers={"Content-Type":"application/json",
+                                   "Idempotency-Key":f"lab7-batch-{i:03d}"},
+                          method="POST")
+              with urlopen(req,timeout=15) as r:
+                  assert r.status == 201, (i,r.status)
+          print("PASS: submitted 30 distinct exam requests; each returned HTTP 201")
+          PY
+          sleep 15
+          docker compose ps
+          docker compose logs --no-color notifier > /tmp/notifier.log
+          docker compose logs --no-color timetable > /tmp/timetable.log
+          docker compose exec -T notifier python - <<'PY'
+          import sqlite3
+          db=sqlite3.connect("/data/notifier.sqlite3")
+          count=db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
+          print(f"Notifier durable outbox rows: {count}")
+          assert count == 30, f"expected 30 unique notifications, got {count}"
+          PY
+          docker compose exec -T timetable python - <<'PY'
+          import json
+          with open("/data/timetable.json",encoding="utf-8") as f:
+              data=json.load(f)
+          count=sum(len(items) for items in data["days"].values())
+          print(f"Timetable persisted exams: {count}")
+          assert count == 30, f"expected 30 timetable records, got {count}"
+          PY
+          echo "Notifier worker distribution:"
+          grep -oE '\\[[^]]+\\] sent ' /tmp/notifier.log | sort | uniq -c || true
+          echo "Notifier sent event lines:"
+          grep -c ' sent ' /tmp/notifier.log || true
+          echo "Timetable persisted event lines:"
+          grep -c ' added ' /tmp/timetable.log || true
+
+      - name: Preserve diagnostic logs on success or failure
+        if: always()
+        working-directory: lab7-assignment
+        run: |
+          docker compose ps || true
+          docker compose logs --no-color --tail=150 || true
+          docker compose down -v || true
