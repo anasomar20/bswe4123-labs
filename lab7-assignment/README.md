@@ -2,7 +2,7 @@
 
 This folder packages the Lab 6 Exam Scheduler, Room Booking service, RabbitMQ publisher, notifier, and timetable consumer. The Docker image contains the Lab 5 client as well, so the 30-exam run can be performed without installing Python on the host.
 
-> **Verification status:** GitHub Actions successfully completed the Docker Compose smoke tests, the Task 3 outage/recovery experiment, the Task 4 30-exam/three-Notifier experiment, and the Booking three-replica scaling experiment. The Booking scaling test exposed the expected limitation of the current in-memory design: the three replicas did not share room or booking state. Task 1 build-time and image-size measurements and local deployment evidence still need to be recorded from the target machine.
+> **Verification status:** GitHub Actions successfully completed the Docker Compose smoke tests, the Task 3 outage/recovery experiment, the Task 4 30-exam/three-Notifier experiment, and the Booking three-replica scaling experiment. The Booking scaling test exposed the expected limitation of the current in-memory design: the three replicas did not share room or booking state. Task 1 Docker build-time, image-size, and dependency-cache measurements were recorded in GitHub Actions on an Ubuntu runner. Local deployment evidence still needs to be recorded from a target machine.
 
 > **Security note:** the committed `.env` is intended only for this local classroom exercise and contains demonstration credentials. Do not reuse these credentials in a real deployment or expose the management port publicly.
 
@@ -205,7 +205,7 @@ To make horizontal scaling safe, move rooms and bookings to a shared durable dat
 
 Before submitting, replace every `TO RECORD`, `PASTE OUTPUT`, and `PASTE ACTUAL LINES` marker with output from your own run. Include terminal screenshots or copied command output where the assignment asks for evidence. The explanatory text describes the design and expected interpretation; it is not a substitute for measured results.
 
-- [ ] Task 1: first build duration, image size, rebuild duration, and cached dependency-layer evidence.
+- [x] Task 1: clean build duration, image size, source-only rebuild duration, cached dependency-layer evidence, and non-root image user recorded from GitHub Actions.
 - [ ] Deployment: Compose service list, container health, published ports, and Scheduler liveness/readiness responses.
 - [ ] Task 3: Booking outage, Scheduler health responses, failed request, recovery, reseeding, and successful request.
 - [ ] Task 4: 30-exam batch summary, three Notifier replicas, per-worker counts, unique message IDs, timetable count, and both DLQ checks.
