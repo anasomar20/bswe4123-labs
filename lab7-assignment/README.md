@@ -2,13 +2,33 @@
 
 This folder packages the Lab 6 Exam Scheduler, Room Booking service, RabbitMQ publisher, notifier, and timetable consumer. The Docker image contains the Lab 5 client as well, so the 30-exam run can be performed without installing Python on the host.
 
-> **Important — measured results are not filled in yet.** This README documents the implementation and provides reproducible commands. Build times, image size, container states, HTTP responses, worker counts, and scaling observations must be captured from an actual Docker run. Do not replace the marked fields with estimates or expected values. Keep terminal output or screenshots as evidence for the submission.
+> **Verification status:** GitHub Actions successfully built and started the Docker Compose stack and passed the automated smoke tests listed in the “Automated Docker verification” section below. The full Task 3 outage/recovery experiment, Task 4 30-exam/three-worker distribution experiment, and Booking replica-scaling experiment have **not** yet been run. Do not fill their result tables with expected or invented values.
 
 > **Security note:** the committed `.env` is intended only for this local classroom exercise and contains demonstration credentials. Do not reuse these credentials in a real deployment or expose the management port publicly.
 
-### Verification completed in this environment (not a Docker run)
+### Automated Docker verification
 
-Python syntax compilation and YAML parsing passed. I also launched the Booking and Scheduler Python services directly (not as containers) and exercised the outage path: with Booking stopped, Scheduler `/health/live` returned 200, `/health/ready` returned 503, and a fresh exam POST returned 502. After restarting Booking, readiness returned 200 but its room count was zero; after reseeding one room, the exam POST returned 201 even though RabbitMQ was unreachable. This verifies the application-level behavior only; it does **not** provide Compose, Docker build, notifier distribution, or scaling measurements.
+A real Docker Compose run was executed by GitHub Actions on an Ubuntu runner (run #1, commit `077d7b8`). The workflow compiled the Python files, validated the Compose configuration, built the application image, started all five services, ran the Booking API checks, checked Scheduler readiness, printed service logs, and shut the stack down. The run completed successfully.
+
+| Automated check | Actual result |
+|---|---|
+| Python source compilation | PASS |
+| `docker compose config -q` | PASS |
+| Docker image build and all five services started with health checks | PASS |
+| Booking readiness | PASS — HTTP 200 |
+| Room creation | PASS — HTTP 201 |
+| Booking creation | PASS — HTTP 201 |
+| Repeating the same booking ID | PASS — HTTP 200 update |
+| Overlapping booking rejected | PASS — HTTP 409 |
+| Invalid booking rejected | PASS — HTTP 422 |
+| Scheduler readiness | PASS — HTTP 200; Booking dependency reported ready |
+| Workflow result | **SUCCESS** |
+
+The workflow and full job logs are available at [GitHub Actions — Lab 7 Docker Compose verification](https://github.com/anasomar20/bswe4123-labs/actions/runs/52279204300). This is genuine Docker/Compose evidence, but it is a smoke-test run, not the complete manual Task 3/Task 4 experiment. It does not measure cold/rebuild times or image size, does not simulate the Booking outage/recovery sequence, does not run the 30-exam batch with three Notifiers, and does not test Booking scaling.
+
+### Earlier direct application checks (not a Docker run)
+
+Python syntax compilation and YAML parsing passed in the earlier non-container check. The Booking and Scheduler Python services were also launched directly (not as containers) to exercise the outage path: with Booking stopped, Scheduler `/health/live` returned 200, `/health/ready` returned 503, and a fresh exam POST returned 502. After restarting Booking, readiness returned 200 but its room count was zero; after reseeding one room, the exam POST returned 201 even though RabbitMQ was unreachable. These are application-level observations and must not be presented as Docker/Compose measurements.
 
 ## Contents
 
