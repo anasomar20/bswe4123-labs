@@ -2,7 +2,9 @@
 
 This folder packages the Lab 6 Exam Scheduler, Room Booking service, RabbitMQ publisher, notifier, and timetable consumer. The Docker image contains the Lab 5 client as well, so the 30-exam run can be performed without installing Python on the host.
 
-> **Results discipline:** the source files and test commands are prepared here, but the image build, Compose output, failure experiment, and scale experiment must be run on a machine with Docker. This execution environment has no Docker executable/daemon. The result fields below are intentionally marked `TO RECORD`; replace them with your own captured outputs rather than treating expected behavior as measured data.
+> **Important — measured results are not filled in yet.** This README documents the implementation and provides reproducible commands. Build times, image size, container states, HTTP responses, worker counts, and scaling observations must be captured from an actual Docker run. Do not replace the marked fields with estimates or expected values. Keep terminal output or screenshots as evidence for the submission.
+
+> **Security note:** the committed `.env` is intended only for this local classroom exercise and contains demonstration credentials. Do not reuse these credentials in a real deployment or expose the management port publicly.
 
 ### Verification completed in this environment (not a Docker run)
 
@@ -86,6 +88,38 @@ In the build output, confirm that the `pip install` layer is `CACHED` and the so
 | Dependency-install layer reused? (copy the `CACHED` line) | **TO RECORD** |
 
 Do not enter a guessed size or time; these depend on Docker, network, and hardware.
+
+## Deployment verification — Compose, networking, and health
+
+After starting the stack, verify that all five services are present and that the expected ports are published:
+
+```bash
+docker compose ps
+docker compose config --services
+docker compose port scheduler 8000
+docker compose port rabbitmq 15672
+```
+
+Expected configuration (confirm it against the actual output): the Scheduler publishes host port 8000, RabbitMQ Management publishes host port 15672, and Room Booking port 8001 plus RabbitMQ AMQP port 5672 remain internal to the Compose network. Containers communicate using Compose service names such as `booking` and `rabbitmq`, not host IP addresses.
+
+Check the two Scheduler health endpoints from the host:
+
+```bash
+curl -i http://localhost:8000/health/live
+curl -i http://localhost:8000/health/ready
+```
+
+The liveness endpoint checks that the Scheduler process is responding. The readiness endpoint also checks Room Booking, so it should return a successful response when Booking is healthy and a 503 response when Booking is unavailable. RabbitMQ is intentionally not a Scheduler readiness dependency: exam booking can succeed while event publication is unavailable, and publication failure is logged.
+
+| Deployment check | Actual output / evidence |
+|---|---|
+| Services listed by `docker compose config --services` | **PASTE OUTPUT** |
+| Container status from `docker compose ps` | **PASTE OUTPUT** |
+| Published Scheduler port | **PASTE OUTPUT** |
+| Published RabbitMQ Management port | **PASTE OUTPUT** |
+| Scheduler liveness status/body | **PASTE OUTPUT** |
+| Scheduler readiness status/body | **PASTE OUTPUT** |
+| Evidence that Booking and AMQP ports are not published to the host | **PASTE OUTPUT** |
 
 ## Task 3 — Stop and recover Room Booking
 
@@ -232,6 +266,17 @@ To make horizontal scaling safe, move rooms and bookings to a shared durable dat
 | Per-container room and booking counts | **PASTE OUTPUT** |
 | Responses for the same booking across replicas | **PASTE OUTPUT** |
 | Why the current implementation is unsafe to scale | Separate in-memory state; shared transactional persistence is required. |
+
+## Submission evidence checklist
+
+Before submitting, replace every `TO RECORD`, `PASTE OUTPUT`, and `PASTE ACTUAL LINES` marker with output from your own run. Include terminal screenshots or copied command output where the assignment asks for evidence. The explanatory text describes the design and expected interpretation; it is not a substitute for measured results.
+
+- [ ] Task 1: first build duration, image size, rebuild duration, and cached dependency-layer evidence.
+- [ ] Deployment: Compose service list, container health, published ports, and Scheduler liveness/readiness responses.
+- [ ] Task 3: Booking outage, Scheduler health responses, failed request, recovery, reseeding, and successful request.
+- [ ] Task 4: 30-exam batch summary, three Notifier replicas, per-worker counts, unique message IDs, timetable count, and both DLQ checks.
+- [ ] Booking scaling experiment: per-replica state and explanation of why independent in-memory stores are unsafe.
+- [ ] Remove any temporary test comments or debug changes before the final submission.
 
 ## Stop the stack
 
