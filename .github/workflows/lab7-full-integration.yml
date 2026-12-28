@@ -142,7 +142,7 @@ jobs:
           db=sqlite3.connect("/data/notifier.sqlite3")
           count=db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
           print(f"Notifier durable outbox rows: {count}")
-          assert count == 30, f"expected 30 unique notifications, got {count}"
+          assert count == 31, f"expected 31 total notifications (30 batch + 1 recovery), got {count}"
           PY
           docker compose exec -T timetable python - <<'PY'
           import json
@@ -150,7 +150,7 @@ jobs:
               data=json.load(f)
           count=sum(len(items) for items in data["days"].values())
           print(f"Timetable persisted exams: {count}")
-          assert count == 30, f"expected 30 timetable records, got {count}"
+          assert count == 31, f"expected 31 total timetable records (30 batch + 1 recovery), got {count}"
           PY
           echo "Notifier worker distribution:"
           grep -oE '\\[[^]]+\\] sent ' /tmp/notifier.log | sort | uniq -c || true
