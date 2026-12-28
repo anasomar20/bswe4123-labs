@@ -1,0 +1,13 @@
+# Start from an empty context, then allow only runtime/build inputs.
+**
+!requirements.txt
+!booking_service.py
+!exam_scheduler.py
+!messaging.py
+!notifier.py
+!timetable_service.py
+!exams.py
+!exams.csv
+!seed_rooms.py
+!probe_booking_replicas.py
+!peek_dead.py
