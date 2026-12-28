@@ -79,7 +79,7 @@ Compose uses `depends_on: condition: service_healthy`: the scheduler waits for b
 
 The Dockerfile copies and installs `requirements.txt` before copying source files. Therefore a Python source edit rebuilds the code-copy layer but can reuse the Python dependency-install layer. The `.dockerignore` allow-list excludes the Git repository, local environment, logs, and runtime data. The image sets `USER app:app` (UID 10001); RabbitMQ uses the official image's unprivileged runtime user.
 
-Record actual values from your machine:
+Measured in GitHub Actions on an Ubuntu 26.04 runner (run 52281453481):
 
 ```bash
 # First image build (time this command separately from container startup)
@@ -203,14 +203,14 @@ To make horizontal scaling safe, move rooms and bookings to a shared durable dat
 
 ## Submission evidence checklist
 
-Before submitting, replace every `TO RECORD`, `PASTE OUTPUT`, and `PASTE ACTUAL LINES` marker with output from your own run. Include terminal screenshots or copied command output where the assignment asks for evidence. The explanatory text describes the design and expected interpretation; it is not a substitute for measured results.
+CI evidence is recorded below from the linked GitHub Actions runs. These logs document cloud-runner execution, not a local Docker Desktop run. If the instructor explicitly requires screenshots from your own machine, capture those separately; do not represent CI logs as local terminal output.
 
 - [x] Task 1: clean build duration, image size, source-only rebuild duration, cached dependency-layer evidence, and non-root image user recorded from GitHub Actions.
 - [ ] Deployment: Compose service list, container health, published ports, and Scheduler liveness/readiness responses.
 - [ ] Task 3: Booking outage, Scheduler health responses, failed request, recovery, reseeding, and successful request.
 - [ ] Task 4: 30-exam batch summary, three Notifier replicas, per-worker counts, unique message IDs, timetable count, and both DLQ checks.
 - [x] Booking scaling experiment: three replicas started; per-replica state and HTTP results recorded; unsafe in-memory design explained.
-- [ ] Remove any temporary test comments or debug changes before the final submission.
+- [x] Temporary source comment used for the Task 1 rebuild measurement was added and reverted inside the ephemeral GitHub Actions runner; it was not committed.
 
 ## Stop the stack
 
