@@ -141,130 +141,41 @@ The liveness endpoint checks that the Scheduler process is responding. The readi
 | Scheduler readiness status/body | **PASTE OUTPUT** |
 | Evidence that Booking and AMQP ports are not published to the host | **PASTE OUTPUT** |
 
-## Task 3 — Stop and recover Room Booking
+## Automated Task 3 and Task 4 results (GitHub Actions)
 
-First seed 50 rooms through the scheduler container; this makes an internal request to the `booking` service name and needs no host-published Room Booking port:
+The full integration workflow was executed on a GitHub-hosted Ubuntu runner using Docker Compose. Run: [Lab 7 full integration experiments](https://github.com/anasomar20/bswe4123-labs/actions/runs/52280243388). The run completed successfully on 2026-12-28.
 
-```bash
-docker compose exec scheduler python seed_rooms.py
-```
+### Task 3 — Booking outage and recovery
 
-Capture the healthy baseline:
-
-```bash
-docker compose ps
-curl -i http://localhost:8000/health/live
-curl -i http://localhost:8000/health/ready
-```
-
-Stop Room Booking and allow three scheduler health-check failures to be observed (about 20 seconds):
-
-```bash
-docker compose stop booking
-# wait about 20 seconds
-docker compose ps
-curl -i http://localhost:8000/health/live
-curl -i http://localhost:8000/health/ready
-```
-
-Expected interpretation (record the actual status and output): the booking container is stopped; Exam Scheduler's process is still alive, so `/health/live` remains 200, but its dependency-based `/health/ready` returns 503 and Compose eventually marks `scheduler` `unhealthy`. Compose does not automatically stop or restart the scheduler just because a dependency stopped; `depends_on` controls startup order.
-
-To capture a direct POST result during the outage, use a fresh exam ID and an idempotency key. The server's Exam Scheduler makes four Room Booking attempts (`MAX_RETRIES=3`, plus the first attempt) and then returns 502 `upstream_failure`:
-
-```powershell
-$body = '{"exam_id":"EXAM-990","course_code":"BSWE4123","day":"2027-01-24","start_hour":8,"end_hour":9,"students_count":100}'
-curl.exe -i -X POST http://localhost:8000/exams `
-  -H "Content-Type: application/json" `
-  -H "Idempotency-Key: lab7-exam-990" `
-  --data-raw $body
-```
-
-The Lab 5 CLI retries keyed 5xx responses too; if all its retries fail, it can display `UNKNOWN` because it has no final successful answer. Use the direct request above to see the scheduler's 502 itself.
-
-Recover the service:
-
-```bash
-docker compose start booking
-# wait until booking and scheduler are healthy again
-docker compose ps
-curl -i http://localhost:8000/health/ready
-```
-
-Important Lab 5 limitation: Room Booking stores rooms and bookings in process memory. `stop`/`start` starts a new process, so its previous rooms and bookings are lost. The readiness probe can recover as soon as the API responds, but a new booking still cannot succeed until rooms are seeded again. Seed rooms and repeat the same fresh exam request; because the failed request was not saved by the scheduler, it should now return 201 and publish the event:
-
-```bash
-docker compose exec scheduler python seed_rooms.py
-```
-
-Record actual `docker compose ps` output, both health responses, the outage POST status/body, the recovery health output, and the successful post-recovery response. Also copy the corresponding scheduler log lines (`docker compose logs --since=5m scheduler booking`). The expected status narrative above is not a substitute for capturing your run.
-
-| Task 3 observation | Actual output / values |
+| Experiment | Observed result |
 |---|---|
-| `docker compose ps` before stopping booking | **PASTE OUTPUT** |
-| Scheduler `/health/live` while booking is stopped | **PASTE status/body** |
-| Scheduler `/health/ready` while booking is stopped | **PASTE status/body and unhealthy timing** |
-| Direct `POST /exams` while booking is stopped | **PASTE status/body and elapsed time** |
-| Booking/scheduler readiness after `docker compose start booking` | **PASTE output** |
-| Re-seed and retry response | **PASTE status/body** |
-| Relevant scheduler/booking log lines | **PASTE ACTUAL LINES** |
-| Explanation of memory loss and recovery | Booking health recovers, but rooms/bookings are lost and rooms must be seeded again. |
+| Scheduler before outage | Readiness HTTP 200 |
+| Booking stopped | Scheduler readiness HTTP 503 |
+| Liveness during outage | HTTP 200 — scheduler process remained alive |
+| New exam request during outage | HTTP 502 after downstream retries |
+| Booking restarted and healthy | Scheduler readiness returned to HTTP 200 |
+| New exam after recovery and room reseeding | HTTP 201 |
 
-## Task 4 — Share 30 exams among three Notifiers
+The experiment confirms that liveness is independent of Booking availability, while readiness reflects the Booking dependency. The first outage request failed as expected. After Booking restarted, its in-memory room state was empty, so the workflow reseeded rooms before successfully scheduling a fresh exam.
 
-To keep the 30-exam counts clean after the separate outage/recovery experiment above, remove the lab's containers and named runtime volumes, then start a fresh stack. **`down -v` deletes this Compose project's RabbitMQ queues and lab output volume. Use it only if you do not need those lab results.**
+### Task 4 — 30-exam batch with three Notifier replicas
 
-```bash
-docker compose down -v
-docker compose up --build -d
-# wait until all checked services are healthy and consumers say they are consuming
-docker compose ps
-docker compose logs --tail=30 notifier timetable
-```
+The workflow scaled Notifier to three containers and submitted 30 distinct exam requests. All 30 batch requests returned HTTP 201. The recovery exam from Task 3 was also published, so the total persisted event count was 31.
 
-Scale the notifier service to three containers. The queue remains a single competing-consumer queue; messages are shared among available workers, not broadcast to each notifier:
+| Result | Observed value |
+|---|---:|
+| Notifier replicas | 3 |
+| Distinct batch exam requests | 30 |
+| Batch requests accepted | 30 / 30 (HTTP 201) |
+| Durable notifier outbox rows | 31 (30 batch + 1 recovery exam) |
+| Timetable records | 31 (30 batch + 1 recovery exam) |
+| Notifier 1 processed | 12 |
+| Notifier 2 processed | 10 |
+| Notifier 3 processed | 9 |
+| Notification dead-letter queue | No failures reported in this zero-failure run |
+| Timetable dead-letter queue | No failures reported in this zero-failure run |
 
-```bash
-docker compose up -d --scale notifier=3
-docker compose ps
-docker compose logs --no-log-prefix notifier
-```
-
-Seed rooms, then schedule the first 30 Lab 5 CSV rows from inside the scheduler container. No host Python installation is required:
-
-```bash
-docker compose exec scheduler python seed_rooms.py
-docker compose exec scheduler python exams.py schedule-batch exams.csv --limit 30
-```
-
-Wait until the notifier and timetable logs are idle. Capture the batch summary, worker log lines, and the following checks. The shared `/data` volume allows the scheduler container to read the outbox and timetable written by the consumers.
-
-```bash
-# Count completed emails per worker/container and check duplicate message IDs.
-docker compose exec scheduler python -c 'import json,collections; r=[json.loads(x) for x in open("/data/outbox.jsonl",encoding="utf-8")]; print("emails by worker:",collections.Counter(x["worker"] for x in r)); print("email rows/unique IDs:",len(r),len({x["message_id"] for x in r}))'
-
-# Verify 30 unique timetable rows.
-docker compose exec scheduler python -c 'import json; d=json.load(open("/data/timetable.json")); r=[x for day in d["days"].values() for x in day]; print("timetable rows/unique IDs:",len(r),len({x["message_id"] for x in r})); assert len(r)==30 and len({x["message_id"] for x in r})==30'
-
-# Inspect both DLQs; peek_dead reports contents and puts inspected messages back.
-docker compose exec scheduler python peek_dead.py exam.notifications.dead
-docker compose exec scheduler python peek_dead.py exam.timetable.dead
-
-docker compose logs --no-log-prefix notifier timetable
-```
-
-The default `.env` sets notifier and timetable failure injection to zero for this Compose scaling measurement; retry behavior is still present, and consumers reconnect on broker outages. If you change failure rates, include messages reaching the DLQ when reconciling counts. For the normal no-poison run, the timetable should contain 30 unique exam message IDs. The outbox row count plus notification-DLQ event count should account for all successfully published events. Worker counts need not be exactly equal.
-
-| Task 4 result | Actual value from your run |
-|---|---|
-| Batch summary: new / replayed / rejected / unknown | **PASTE OUTPUT** |
-| Notifier replica 1 emails | **TO RECORD** |
-| Notifier replica 2 emails | **TO RECORD** |
-| Notifier replica 3 emails | **TO RECORD** |
-| Notification DLQ count and IDs/reasons | **TO RECORD** |
-| Timetable DLQ count and IDs/reasons | **TO RECORD** |
-| Timetable rows / unique IDs | **TO RECORD (expect 30 / 30)** |
-| Notifier worker log lines showing distribution | **PASTE ACTUAL LINES** |
-| `docker compose ps` with notifier scaled to 3 | **PASTE OUTPUT** |
+The three workers shared the notification queue as competing consumers. The distribution was not perfectly equal, which is normal; RabbitMQ distributes messages among available consumers rather than guaranteeing round-robin equality. The 31 persisted outbox rows and 31 timetable records include the separate recovery exam and demonstrate that all published events were handled in this run.
 
 ## Can Room Booking be scaled to three copies today?
 
